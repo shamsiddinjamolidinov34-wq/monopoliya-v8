@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monopoliya v8.0</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-2: #0b1120;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #334155;
+      --accent: #38bdf8;
+      --success: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 18px;
+      background: var(--card-2);
+      border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 1.3rem; }
+    .subtitle { font-size: 0.85rem; color: var(--muted); }
+    main {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 16px;
+      display: grid;
+      gap: 16px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    button, select, input {
+      font: inherit;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card-2);
+      color: var(--text);
+      padding: 8px 12px;
+    }
+    button { cursor: pointer; font-weight: 600; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: #0284c7; border-color: #0ea5e9; }
+    .btn-success { background: #15803d; border-color: #22c55e; }
+    .btn-warn { background: #b45309; border-color: #f59e0b; }
+    .btn-danger { background: #b91c1c; border-color: #ef4444; }
+    .players-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .player-box {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+    .player-box.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .player-box.bankrupt { opacity: 0.55; }
+    .board-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .tile {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.85rem;
+    }
+    .log-box {
+      max-height: 220px;
+      overflow-y: auto;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 0.85rem;
+    }
+    .log-entry { margin-bottom: 5px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1 id="appTitle">Monopoliya v8.0</h1>
+      <div id="appSubtitle" class="subtitle">Taqdir irodasi, Auksion va Pauza</div>
+    </div>
+    <div class="controls-row" style="margin-top:0;">
+      <select id="langSelect" aria-label="Language">
+        <option value="uz">Oʻzbekcha</option>
+        <option value="ru">Русский</option>
+      </select>
+      <select id="modeSelect" aria-label="Mode">
+        <option value="offline">Offline (Botlar)</option>
+        <option value="online">Online</option>
+      </select>
+      <select id="gameVariantSelect" aria-label="Variant">
+        <option value="single_winner">Bitta gʻolib</option>
+        <option value="classic">Klassik</option>
+      </select>
+    </div>
+  </header>
+
+  <main>
+    <!-- 1. BOSHQARUV PANELI -->
+    <section class="card">
+      <div class="controls-row" style="margin-top:0;">
+        <button id="startGameBtn" type="button" class="btn-primary">▶ Boshlash</button>
+        <button id="pauseBtn" type="button" class="btn-warn">⏸ Pauza</button>
+        <button id="earlyFinishBtn" type="button" class="btn-danger">🏁 Muddatidan oldin tugatish</button>
+        <button id="rollDiceBtn" type="button" class="btn-success">🎲 Zar tashlash</button>
+        <button id="buyTileBtn" type="button" class="btn-primary">🏠 Mulkni sotib olish</button>
+        <button id="endTurnBtn" type="button">⏭ Navbatni tugatish</button>
+      </div>
+      <div id="statusBanner" class="subtitle" style="margin-top:10px;"></div>
+      <div id="variantHint" class="subtitle"></div>
+    </section>
+
+    <!-- 2.5. AUKSION PANELI (BANKROT MULKLARI UCHUN) -->
+    <div id="auctionPanel" class="card" style="display:none; border-color:#f59e0b; background:#1c1917;" role="region" aria-label="Auksion paneli">
+      <h2 id="auctionTitle" style="margin:0 0 8px 0; font-size:1.15rem; color:#fde047;">🏛️ Mulk auksioni</h2>
+      <div id="auctionInfoBox" style="font-size:0.95rem; margin-bottom:10px;"></div>
+
+      <!-- Boshlovchi o'yinchi ixtiyoriy boshlang'ich narx kiritadi -->
+      <div id="auctionStartBox" class="controls-row" style="display:none;">
+        <label for="auctionStartPriceInput">
+          <span id="auctionStartPriceLabel">Boshlangʻich narx ($):</span>
+        </label>
+        <input id="auctionStartPriceInput" type="number" min="1" step="10" value="50" style="width:120px;" />
+        <button id="openAuctionBtn" type="button" class="btn-warn">🔨 Auksionni boshlash</button>
+      </div>
+
+      <!-- Navbatdagi o'yinchi narxni ko'taradi yoki "Roziman" tugmasi bilan chiqadi -->
+      <div id="auctionBidBox" class="controls-row" style="display:none;">
+        <label for="auctionBidPriceInput">
+          <span id="auctionBidPriceLabel">Yangi narx ($):</span>
+        </label>
+        <input id="auctionBidPriceInput" type="number" min="1" step="10" value="60" style="width:120px;" />
+        <button id="placeBidBtn" type="button" class="btn-success">💰 Narxni koʻtarish</button>
+        <button id="passAuctionBtn" type="button" class="btn-danger">✋ Roziman</button>
+      </div>
+    </div>
+
+    <!-- 3. O'YINCHILAR VA BOTLAR -->
+    <section class="card">
+      <h2 id="playersHeading" style="margin:0 0 8px 0; font-size:1.1rem;">👥 Oʻyinchilar</h2>
+      <div id="playersContainer" class="players-grid"></div>
+    </section>
+
+    <!-- 4. O'YIN TAXTASI -->
+    <section class="card">
+      <h2 id="boardHeading" style="margin:0 0 8px 0; font-size:1.1rem;">🗺️ Kataklar</h2>
+      <div id="boardContainer" class="board-grid"></div>
+    </section>
+
+    <!-- 5. JURNAL -->
+    <section class="card">
+      <h2 id="logHeading" style="margin:0 0 8px 0; font-size:1.1rem;">📜 Oʻyin jurnali</h2>
+      <div id="logContainer" class="log-box"></div>
+    </section>
+  </main>
+
+  <script>
+    let uiLang = "uz";
+    let isPaused = false;
+    let logs = [];
+
+    const I18N = {
+      uz: {
+        appTitle: "Monopoliya v8.0",
+        appSubtitle: "Taqdir irodasi, Auksion va Pauza",
+        startGameBtn: "▶ Boshlash",
+        pauseBtn: "⏸ Pauza",
+        resumeBtn: "▶ Davom ettirish",
+        earlyFinishBtn: "🏁 Muddatidan oldin tugatish",
+        rollDiceBtn: "🎲 Zar tashlash",
+        buyTileBtn: "🏠 Mulkni sotib olish",
+        endTurnBtn: "⏭ Navbatni tugatish",
+        playersHeading: "👥 Oʻyinchilar",
+        boardHeading: "🗺️ Kataklar",
+        logHeading: "📜 Oʻyin jurnali",
+        pausedText: "Pauzada",
+        auctionTag: "[AUKSION]",
+        auctionTitle: "🏛️ Bankrot mulki auksioni",
+        auctionStartPriceLabel: "Boshlangʻich narx ($):",
+        openAuctionBtn: "🔨 Auksionni boshlash",
+        auctionBidPriceLabel: "Yangi narx ($):",
+        placeBidBtn: "💰 Narxni koʻtarish",
+        passAuctionBtn: "✋ Roziman",
+        mortgagedTag: "[GAROV]",
+        bankruptTag: "[BANKROT]",
+        botTag: "[BOT]",
+        humanTag: "[SIZ]"
+      },
+      ru: {
+        appTitle: "Monopoliya v8.0",
+        appSubtitle: "Воля судьбы, Аукцион и Пауза",
+        startGameBtn: "▶ Начать",
+        pauseBtn: "⏸ Пауза",
+        resumeBtn: "▶ Продолжить",
+        earlyFinishBtn: "🏁 Досрочное завершение",
+        rollDiceBtn: "🎲 Бросить кубики",
+        buyTileBtn: "🏠 Купить объект",
+        endTurnBtn: "⏭ Завершить ход",
+        playersHeading: "👥 Игроки",
+        boardHeading: "🗺️ Клетки",
+        logHeading: "📜 Журнал игры",
+        pausedText: "На паузе",
+        auctionTag: "[АУКЦИОН]",
+        auctionTitle: "🏛️ Аукцион имущества банкрота",
+        auctionStartPriceLabel: "Начальная цена ($):",
+        openAuctionBtn: "🔨 Открыть аукцион",
+        auctionBidPriceLabel: "Новая цена ($):",
+        placeBidBtn: "💰 Повысить ставку",
+        passAuctionBtn: "✋ Согласен (Пас)",
+        mortgagedTag: "[ЗАЛОГ]",
+        bankruptTag: "[БАНКРОТ]",
+        botTag: "[БОТ]",
+        humanTag: "[ВЫ]"
+      }
+    };
+
+    function t(key) {
+      return I18N[uiLang]?.[key] ?? I18N.uz[key] ?? key;
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    const SFX = {
+      buy() {},
+      roll() {},
+      bankrupt() {}
+    };
+
+    function speak(_msg) {}
+
+    function addLogOnly(msg) {
+      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      logs.unshift(`[${time}] ${msg}`);
+      if (logs.length > 150) logs.pop();
+      renderLog();
+    }
+
+    function renderLog() {
+      const box = document.getElementById("logContainer");
+      if (!box) return;
+      box.innerHTML = logs.map((entry) => `<div class="log-entry">${escapeHtml(entry)}</div>`).join("");
+    }
+
+    function createInitialBoard() {
+      const defs = [
+        { id: 0, nameUz: "START", nameRu: "СТАРТ", type: "start", price: 0, rent: 0 },
+        { id: 1, nameUz: "Chilonzor", nameRu: "Чиланзар", type: "prop", price: 100, rent: 20 },
+        { id: 2, nameUz: "Xazina", nameRu: "Казна", type: "chest", price: 0, rent: 0 },
+        { id: 3, nameUz: "Yunusobod", nameRu: "Юнусабад", type: "prop", price: 120, rent: 25 },
+        { id: 4, nameUz: "Soliq", nameRu: "Налог", type: "tax", price: 0, rent: 100 },
+        { id: 5, nameUz: "Shimoliy vokzal", nameRu: "Северный вокзал", type: "prop", price: 180, rent: 40 },
+        { id: 6, nameUz: "Sergeli", nameRu: "Сергели", type: "prop", price: 150, rent: 30 },
+        { id: 7, nameUz: "Imkoniyat", nameRu: "Шанс", type: "chance", price: 0, rent: 0 },
+        { id: 8, nameUz: "Mirzo Ulugʻbek", nameRu: "Мирзо Улугбек", type: "prop", price: 170, rent: 35 },
+        { id: 9, nameUz: "Toshkent City", nameRu: "Ташкент Сити", type: "prop", price: 240, rent: 60 }
+      ];
+      return defs.map((d) => ({
+        ...d,
+        owner: null,
+        onAuction: false,
+        houses: 0,
+        mortgaged: false
+      }));
+    }
+
+    function createInitialPlayers() {
+      return [
+        { id: 0, name: uiLang === "ru" ? "Игрок 1" : "Oʻyinchi 1", money: 1500, pos: 0, isBot: false, bankrupt: false },
+        { id: 1, name: uiLang === "ru" ? "Бот Альфа" : "Bot Alfa", money: 1500, pos: 0, isBot: true, bankrupt: false },
+        { id: 2, name: uiLang === "ru" ? "Бот Бета" : "Bot Beta", money: 1500, pos: 0, isBot: true, bankrupt: false },
+        { id: 3, name: uiLang === "ru" ? "Бот Гамма" : "Bot Gamma", money: 1500, pos: 0, isBot: true, bankrupt: false }
+      ];
+    }
+
+    const state = {
+      mode: "offline",
+      gameVariant: "single_winner",
+      players: createInitialPlayers(),
+      board: createInitialBoard(),
+      currentTurn: 0,
+      phase: "LOBBY", // "LOBBY" | "ROLL" | "POST_ROLL" | "END_TURN" | "AUCTION" | "GAME_OVER"
+      doublesCount: 0,
+      inspectedPlayerId: null,
+      firstLoserId: null,
+      auction: null
+    };
+
+    function activePlayers() {
+      return state.players.filter((p) => !p.bankrupt);
+    }
+
+    function getTileDisplayName(tile) {
+      if (!tile) return "";
+      return uiLang === "ru" ? tile.nameRu : tile.nameUz;
+    }
+
+    function getBotDelay() {
+      return 700;
+    }
+
+    function updateVariantHint() {
+      const hint = document.getElementById("variantHint");
+      if (!hint) return;
+      if (state.gameVariant === "single_winner") {
+        hint.textContent =
+          uiLang === "ru"
+            ? "Режим «Один победитель»: имущество банкрота выставляется на аукцион."
+            : "«Bitta gʻolib» rejimi: bankrot boʻlgan oʻyinchining mulklari auksionga qoʻyiladi.";
+      } else {
+        hint.textContent =
+          uiLang === "ru"
+            ? "Классический режим: имущество банкрота переходит кредитору или банку."
+            : "Klassik rejim: bankrot mulki kreditor yoki bankka oʻtadi.";
+      }
+    }
+
+    function applyLanguageTexts() {
+      document.getElementById("appTitle").textContent = t("appTitle");
+      document.getElementById("appSubtitle").textContent = t("appSubtitle");
+      document.getElementById("startGameBtn").textContent = t("startGameBtn");
+      document.getElementById("pauseBtn").textContent = isPaused ? t("resumeBtn") : t("pauseBtn");
+      document.getElementById("earlyFinishBtn").textContent = t("earlyFinishBtn");
+      document.getElementById("auctionTitle").textContent = t("auctionTitle");
+      document.getElementById("auctionStartPriceLabel").textContent = t("auctionStartPriceLabel");
+      document.getElementById("openAuctionBtn").textContent = t("openAuctionBtn");
+      document.getElementById("auctionBidPriceLabel").textContent = t("auctionBidPriceLabel");
+      document.getElementById("placeBidBtn").textContent = t("placeBidBtn");
+      document.getElementById("passAuctionBtn").textContent = t("passAuctionBtn");
+      document.getElementById("rollDiceBtn").textContent = t("rollDiceBtn");
+      document.getElementById("buyTileBtn").textContent = t("buyTileBtn");
+      document.getElementById("endTurnBtn").textContent = t("endTurnBtn");
+      document.getElementById("playersHeading").textContent = t("playersHeading");
+      document.getElementById("boardHeading").textContent = t("boardHeading");
+      document.getElementById("logHeading").textContent = t("logHeading");
+      updateVariantHint();
+    }
+
+    function handleBankruptcy(player, creditor = null) {
+      if (!player || player.bankrupt) return;
+      player.bankrupt = true;
+      player.money = 0;
+      if (state.firstLoserId === null) {
+        state.firstLoserId = player.id;
+      }
+      SFX.bankrupt();
+
+      state.board.forEach((tile) => {
+        if (tile.owner === player.id) {
+          if (state.gameVariant === "single_winner") {
+            tile.owner = null;
+            tile.onAuction = true;
+            tile.houses = 0;
+            tile.mortgaged = false;
+          } else {
+            tile.owner = creditor ? creditor.id : null;
+            tile.onAuction = false;
+            tile.houses = 0;
+            tile.mortgaged = false;
+          }
+        }
+      });
+
+      const msg =
+        uiLang === "ru"
+          ? `${player.name} обанкротился!`
+          : `${player.name} bankrot boʻldi!`;
+      addLogOnly(msg);
+      speak(msg);
+
+      const alive = activePlayers();
+      if (alive.length <= 1) {
+        state.phase = "GAME_OVER";
+        const winName = alive[0]?.name || "—";
+        addLogOnly(uiLang === "ru" ? `Игра окончена! Победитель: ${winName}` : `Oʻyin tugadi! Gʻolib: ${winName}`);
+      }
+    }
+
+    function executeMoveAndResolve(player, steps) {
+      const boardLen = state.board.length;
+      const oldPos = player.pos;
+      const newPos = (oldPos + steps) % boardLen;
+      const passedStart = oldPos + steps >= boardLen;
+      player.pos = newPos;
+
+      const tile = state.board[newPos];
+      const tileName = getTileDisplayName(tile);
+      const isRu = uiLang === "ru";
+      const parts = [
+        isRu
+          ? `${player.name} выбросил ${steps} и перешёл на «${tileName}» (#${tile.id}).`
+          : `${player.name} ${steps} tashladi va "${tileName}" (#${tile.id}) katagiga oʻtdi.`
+      ];
+
+      if (passedStart && tile.id !== 0) {
+        player.money += 200;
+        parts.push(isRu ? "Получено +200$ за проход СТАРТА." : "STARTdan oʻtgani uchun +200$ berildi.");
+      }
+
+      if (tile.id === 0) {
+        player.money += 200;
+        parts.push(isRu ? "Попадание на СТАРТ: +200$." : "START katagi: +200$.");
+        state.phase = "END_TURN";
+      } else if (tile.type === "tax") {
+        player.money -= tile.rent;
+        parts.push(isRu ? `Налог ${tile.rent}$.` : `Soliq ${tile.rent}$.`);
+        if (player.money < 0) {
+          handleBankruptcy(player, null);
+        } else {
+          state.phase = "END_TURN";
+        }
+      } else if (tile.owner === null && tile.onAuction && state.gameVariant === "single_winner") {
+        const activeIds = activePlayers().map((ap) => ap.id);
+        state.auction = {
+          tileId: tile.id,
+          initiatorId: player.id,
+          stage: "START_BID", // "START_BID" | "BIDDING"
+          highestBid: 0,
+          highestBidderId: null,
+          activeBidders: activeIds,
+          turnIndex: 0,
+          postAuctionTurnId: player.id
+        };
+        state.phase = "AUCTION";
+        parts.push(
+          isRu
+            ? `Имущество банкрота на аукционе. ${player.name} назначает начальную цену.`
+            : `Bankrot mulki auksionda. ${player.name} boshlangʻich narxni belgilaydi.`
+        );
+      } else if (tile.owner === null) {
+        parts.push(isRu ? `Цена ${tile.price} долларов, свободно.` : `Narxi ${tile.price} dollar, boʻsh.`);
+        state.phase = "POST_ROLL";
+      } else if (tile.owner === player.id) {
+        parts.push(isRu ? "Это ваш объект." : "Bu sizning mulkingiz.");
+        state.phase = "END_TURN";
+      } else {
+        const owner = state.players.find((p) => p.id === tile.owner);
+        if (owner && !owner.bankrupt && !tile.mortgaged) {
+          player.money -= tile.rent;
+          owner.money += tile.rent;
+          parts.push(
+            isRu
+              ? `Аренда ${tile.rent}$ в пользу ${owner.name}.`
+              : `${owner.name} foydasiga ${tile.rent}$ ijara toʻlandi.`
+          );
+          if (player.money < 0) {
+            handleBankruptcy(player, owner);
+          } else {
+            state.phase = "END_TURN";
+          }
+        } else {
+          state.phase = "END_TURN";
+        }
+      }
+
+      const fullMsg = parts.join(" ");
+      addLogOnly(fullMsg);
+      speak(fullMsg);
+      renderAll();
+    }
+
+    function dispatchAction(action) {
+      if (isPaused && action !== "TOGGLE_PAUSE") return;
+      const current = state.players[state.currentTurn];
+      if (!current || current.bankrupt) return;
+
+      if (action === "ROLL" && state.phase === "ROLL") {
+        const d1 = Math.floor(Math.random() * 6) + 1;
+        const d2 = Math.floor(Math.random() * 6) + 1;
+        SFX.roll();
+        executeMoveAndResolve(current, d1 + d2);
+        scheduleBotIfNeeded();
+      } else if (action === "BUY" && state.phase === "POST_ROLL") {
+        const tile = state.board[current.pos];
+        if (tile && tile.owner === null && tile.price > 0 && current.money >= tile.price) {
+          current.money -= tile.price;
+          tile.owner = current.id;
+          tile.onAuction = false;
+          SFX.buy();
+          const msg =
+            uiLang === "ru"
+              ? `${current.name} купил «${getTileDisplayName(tile)}» за ${tile.price}$.`
+              : `${current.name} "${getTileDisplayName(tile)}"ni ${tile.price}$ ga sotib oldi.`;
+          addLogOnly(msg);
+          speak(msg);
+          state.phase = "END_TURN";
+          renderAll();
+          scheduleBotIfNeeded();
+        }
+      } else if (action === "END_TURN" && (state.phase === "POST_ROLL" || state.phase === "END_TURN")) {
+        const alive = activePlayers();
+        if (alive.length <= 1) return;
+        let idx = (state.currentTurn + 1) % state.players.length;
+        while (state.players[idx].bankrupt) {
+          idx = (idx + 1) % state.players.length;
+        }
+        state.currentTurn = idx;
+        state.phase = "ROLL";
+        const nextP = state.players[state.currentTurn];
+        addLogOnly(uiLang === "ru" ? `Ход переходит к ${nextP.name}.` : `Navbat ${nextP.name}ga oʻtdi.`);
+        renderAll();
+        scheduleBotIfNeeded();
+      }
+    }
+
+    // =========================================================================
+    // 5.5. BANKROT MULKI AUKSIONI ("BITTA G'OLIB" TURIDA)
+    // =========================================================================
+    function getCurrentAuctionBidder() {
+      const auc = state.auction;
+      if (!auc || !auc.activeBidders || !auc.activeBidders.length) return null;
+      const pid = auc.activeBidders[auc.turnIndex % auc.activeBidders.length];
+      return state.players.find((p) => p.id === pid && !p.bankrupt) || null;
+    }
+
+    function openAuctionWithStartPrice(customAmount = null) {
+      const auc = state.auction;
+      if (!auc || auc.stage !== "START_BID") return;
+      const initiator = state.players.find((p) => p.id === auc.initiatorId);
+      const tile = state.board[auc.tileId];
+      if (!initiator || !tile) return;
+
+      const rawVal = customAmount !== null ? Number(customAmount) : Number(document.getElementById("auctionStartPriceInput").value);
+      const startPrice = Math.max(1, Math.floor(rawVal || 1));
+
+      if (initiator.money < startPrice) {
+        const errMsg =
+          uiLang === "ru"
+            ? `Недостаточно денег (${initiator.money}$).`
+            : `Mablagʻ yetarli emas (${initiator.money} dollar).`;
+        addLogOnly(errMsg);
+        speak(errMsg);
+        return;
+      }
+
+      auc.stage = "BIDDING";
+      auc.highestBid = startPrice;
+      auc.highestBidderId = initiator.id;
+
+      // Keyingi ishtirokchiga o'tkazamiz
+      const idx = auc.activeBidders.indexOf(initiator.id);
+      auc.turnIndex = (idx + 1) % auc.activeBidders.length;
+
+      const tileName = getTileDisplayName(tile);
+      const nextBidder = getCurrentAuctionBidder();
+      const msg =
+        uiLang === "ru"
+          ? `${initiator.name} открыл аукцион на «${tileName}» с ценой ${startPrice} долларов. Ход ставки: ${nextBidder ? nextBidder.name : ""}.`
+          : `${initiator.name} "${tileName}" uchun auksionni ${startPrice} dollar boshlangʻich narx bilan ochdi. Navbat ${nextBidder ? nextBidder.name : ""}da.`;
+      addLogOnly(msg);
+      speak(msg);
+      renderAll();
+      scheduleAuctionBotIfNeeded();
+    }
+
+    function advanceOrFinishAuction() {
+      const auc = state.auction;
+      if (!auc) return;
+      const tile = state.board[auc.tileId];
+      const tileName = getTileDisplayName(tile);
+
+      // Faqat 1 ishtirokchi qolsa yoki yuqori tikkan o'yinchi yolg'iz qolsa, auksion yakunlanadi
+      if (auc.activeBidders.length <= 1 || (auc.highestBidderId !== null && auc.activeBidders.length === 1 && auc.activeBidders[0] === auc.highestBidderId)) {
+        const winnerId = auc.highestBidderId !== null ? auc.highestBidderId : auc.activeBidders[0];
+        const winner = state.players.find((p) => p.id === winnerId && !p.bankrupt);
+        const finalPrice = auc.highestBid;
+
+        if (winner && tile && winner.money >= finalPrice) {
+          winner.money -= finalPrice;
+          tile.owner = winner.id;
+          tile.onAuction = false;
+          tile.mortgaged = false;
+          SFX.buy();
+          const winMsg =
+            uiLang === "ru"
+              ? `Аукцион завершён! «${tileName}» достаётся ${winner.name} за ${finalPrice} долларов.`
+              : `Auksion yakunlandi! "${tileName}" ${finalPrice} dollar evaziga ${winner.name}ga oʻtdi.`;
+          addLogOnly(winMsg);
+          speak(winMsg);
+        } else if (tile) {
+          tile.onAuction = false;
+          const noWinMsg =
+            uiLang === "ru"
+              ? `Аукцион на «${tileName}» завершён без покупки.`
+              : `"${tileName}" boʻyicha auksion xaridsiz yakunlandi.`;
+          addLogOnly(noWinMsg);
+          speak(noWinMsg);
+        }
+
+        const returnTurnId = auc.postAuctionTurnId ?? state.currentTurn;
+        state.auction = null;
+        state.currentTurn = returnTurnId;
+        state.phase = "END_TURN";
+        renderAll();
+        scheduleBotIfNeeded();
+        return;
+      }
+
+      auc.turnIndex = auc.turnIndex % auc.activeBidders.length;
+      const nextB = getCurrentAuctionBidder();
+      if (nextB) {
+        const turnMsg =
+          uiLang === "ru"
+            ? `Текущая ставка: ${auc.highestBid} долларов. Ход ${nextB.name}.`
+            : `Joriy narx: ${auc.highestBid} dollar. Navbat ${nextB.name}da.`;
+        addLogOnly(turnMsg);
+        speak(turnMsg);
+      }
+      renderAll();
+      scheduleAuctionBotIfNeeded();
+    }
+
+    function placeAuctionBid(customBid = null) {
+      const auc = state.auction;
+      if (!auc || auc.stage !== "BIDDING") return;
+      const bidder = getCurrentAuctionBidder();
+      if (!bidder) return;
+
+      const rawBid = customBid !== null ? Number(customBid) : Number(document.getElementById("auctionBidPriceInput").value);
+      const nextBid = Math.floor(rawBid || 0);
+
+      if (nextBid <= auc.highestBid) {
+        const errMsg =
+          uiLang === "ru"
+            ? `Ставка должна быть выше ${auc.highestBid} долларов.`
+            : `Narx joriy ${auc.highestBid} dollardan yuqori boʻlishi kerak.`;
+        addLogOnly(errMsg);
+        speak(errMsg);
+        return;
+      }
+
+      if (bidder.money < nextBid) {
+        const errMsg =
+          uiLang === "ru"
+            ? `У ${bidder.name} недостаточно денег (${bidder.money}$).`
+            : `${bidder.name}da yetarli mablagʻ yoʻq (${bidder.money} dollar).`;
+        addLogOnly(errMsg);
+        speak(errMsg);
+        return;
+      }
+
+      auc.highestBid = nextBid;
+      auc.highestBidderId = bidder.id;
+      SFX.buy();
+
+      const idx = auc.activeBidders.indexOf(bidder.id);
+      auc.turnIndex = (idx + 1) % auc.activeBidders.length;
+
+      const msg =
+        uiLang === "ru"
+          ? `${bidder.name} повысил цену до ${nextBid} долларов.`
+          : `${bidder.name} narxni ${nextBid} dollarga koʻtardi.`;
+      addLogOnly(msg);
+      speak(msg);
+      renderAll();
+      scheduleAuctionBotIfNeeded();
+    }
+
+    function passAuctionBidder() {
+      const auc = state.auction;
+      if (!auc || auc.stage !== "BIDDING") return;
+      const bidder = getCurrentAuctionBidder();
+      if (!bidder) return;
+
+      const idx = auc.activeBidders.indexOf(bidder.id);
+      if (idx !== -1) {
+        auc.activeBidders.splice(idx, 1);
+        if (auc.activeBidders.length > 0) {
+          auc.turnIndex = idx % auc.activeBidders.length;
+        } else {
+          auc.turnIndex = 0;
+        }
+      }
+
+      const msg =
+        uiLang === "ru"
+          ? `${bidder.name} нажал «Согласен» и покинул аукцион.`
+          : `${bidder.name} "Roziman" deb auksionni tark etdi.`;
+      addLogOnly(msg);
+      speak(msg);
+      advanceOrFinishAuction();
+    }
+
+    function scheduleAuctionBotIfNeeded() {
+      const auc = state.auction;
+      if (!auc || isPaused || state.mode !== "offline") return;
+
+      if (auc.stage === "START_BID") {
+        const initiator = state.players.find((p) => p.id === auc.initiatorId);
+        if (initiator && initiator.isBot) {
+          setTimeout(() => {
+            if (!state.auction || state.auction.stage !== "START_BID" || isPaused) return;
+            const tile = state.board[state.auction.tileId];
+            const startVal = Math.min(initiator.money, Math.max(20, Math.round((tile?.price || 100) * 0.4)));
+            openAuctionWithStartPrice(startVal);
+          }, Math.min(1800, getBotDelay()));
+        }
+        return;
+      }
+
+      if (auc.stage === "BIDDING") {
+        const bidder = getCurrentAuctionBidder();
+        if (bidder && bidder.isBot) {
+          setTimeout(() => {
+            if (!state.auction || state.auction.stage !== "BIDDING" || isPaused) return;
+            const currentB = getCurrentAuctionBidder();
+            if (!currentB || currentB.id !== bidder.id) return;
+            const tile = state.board[state.auction.tileId];
+            const maxBotBid = Math.min(bidder.money, Math.round((tile?.price || 150) * 0.85));
+            const nextRaise = state.auction.highestBid + 20;
+            if (state.auction.highestBidderId !== bidder.id && nextRaise <= maxBotBid && Math.random() < 0.55) {
+              placeAuctionBid(nextRaise);
+            } else {
+              passAuctionBidder();
+            }
+          }, Math.min(1800, getBotDelay()));
+        }
+      }
+    }
+
+    function renderAuctionPanel() {
+      const panel = document.getElementById("auctionPanel");
+      const startBox = document.getElementById("auctionStartBox");
+      const bidBox = document.getElementById("auctionBidBox");
+      const infoBox = document.getElementById("auctionInfoBox");
+      const auc = state.auction;
+
+      if (!auc || state.phase !== "AUCTION") {
+        panel.style.display = "none";
+        startBox.style.display = "none";
+        bidBox.style.display = "none";
+        return;
+      }
+
+      panel.style.display = "block";
+      const tile = state.board[auc.tileId];
+      const tileName = getTileDisplayName(tile);
+      const initiator = state.players.find((p) => p.id === auc.initiatorId);
+      const leaderObj = auc.highestBidderId !== null ? state.players.find((p) => p.id === auc.highestBidderId) : null;
+      const currentB = getCurrentAuctionBidder();
+
+      if (auc.stage === "START_BID") {
+        infoBox.innerHTML =
+          uiLang === "ru"
+            ? `<div>🏠 Клетка: <strong>#${tile.id} ${escapeHtml(tileName)}</strong></div>
+               <div>👤 Начинает аукцион: <strong>${escapeHtml(initiator?.name || "")}</strong> (деньги: $${initiator?.money || 0})</div>`
+            : `<div>🏠 Katak: <strong>#${tile.id} ${escapeHtml(tileName)}</strong></div>
+               <div>👤 Auksionni boshlovchi: <strong>${escapeHtml(initiator?.name || "")}</strong> (mablagʻ: $${initiator?.money || 0})</div>`;
+        startBox.style.display = "flex";
+        bidBox.style.display = "none";
+        const canInit = !isPaused && initiator && !initiator.isBot;
+        document.getElementById("openAuctionBtn").disabled = !canInit;
+        document.getElementById("auctionStartPriceInput").disabled = !canInit;
+      } else {
+        infoBox.innerHTML =
+          uiLang === "ru"
+            ? `<div>🏠 Клетка: <strong>#${tile.id} ${escapeHtml(tileName)}</strong></div>
+               <div>💰 Высшая цена: <strong>$${auc.highestBid}</strong> (${escapeHtml(leaderObj?.name || "—")})</div>
+               <div>🎯 Ход ставки: <strong>${escapeHtml(currentB?.name || "—")}</strong> (деньги: $${currentB?.money || 0})</div>`
+            : `<div>🏠 Katak: <strong>#${tile.id} ${escapeHtml(tileName)}</strong></div>
+               <div>💰 Eng baland narx: <strong>$${auc.highestBid}</strong> (${escapeHtml(leaderObj?.name || "—")})</div>
+               <div>🎯 Navbatdagi ishtirokchi: <strong>${escapeHtml(currentB?.name || "—")}</strong> (mablagʻ: $${currentB?.money || 0})</div>`;
+        startBox.style.display = "none";
+        bidBox.style.display = "flex";
+
+        const canBid = !isPaused && currentB && !currentB.isBot;
+        const bidInput = document.getElementById("auctionBidPriceInput");
+        bidInput.min = String(auc.highestBid + 1);
+        if (Number(bidInput.value) <= auc.highestBid) {
+          bidInput.value = String(auc.highestBid + 20);
+        }
+        bidInput.disabled = !canBid;
+        document.getElementById("placeBidBtn").disabled = !canBid;
+        document.getElementById("passAuctionBtn").disabled = !canBid;
+      }
+    }
+
+    // =========================================================================
+    // 6. BOT HARAKATI
+    // =========================================================================
+    function scheduleBotIfNeeded() {
+      if (isPaused || state.mode !== "offline" || state.phase === "GAME_OVER" || state.phase === "AUCTION") return;
+      const p = state.players[state.currentTurn];
+      if (!p || !p.isBot || p.bankrupt) return;
+
+      setTimeout(() => {
+        if (isPaused || state.phase === "GAME_OVER" || state.phase === "AUCTION") return;
+        const cur = state.players[state.currentTurn];
+        if (!cur || !cur.isBot || cur.bankrupt) return;
+
+        if (state.phase === "ROLL") {
+          dispatchAction("ROLL");
+        } else if (state.phase === "POST_ROLL") {
+          const tile = state.board[cur.pos];
+          if (tile && tile.owner === null && tile.price > 0 && cur.money >= tile.price + 200) {
+            dispatchAction("BUY");
+          } else {
+            dispatchAction("END_TURN");
+          }
+        } else if (state.phase === "END_TURN") {
+          dispatchAction("END_TURN");
+        }
+      }, getBotDelay());
+    }
+
+    function renderPlayers() {
+      const container = document.getElementById("playersContainer");
+      container.innerHTML = state.players
+        .map((p) => {
+          const isActive = p.id === state.currentTurn && !p.bankrupt && state.phase !== "LOBBY" && state.phase !== "GAME_OVER";
+          const roleTag = p.isBot ? t("botTag") : t("humanTag");
+          const statusTag = p.bankrupt ? ` ${t("bankruptTag")}` : "";
+          return `
+            <div class="player-box ${isActive ? "active" : ""} ${p.bankrupt ? "bankrupt" : ""}">
+              <div><strong>${escapeHtml(p.name)}</strong> <span class="subtitle">${roleTag}${statusTag}</span></div>
+              <div>💵 $${p.money} | 📍 #${p.pos}</div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function renderBoard() {
+      const container = document.getElementById("boardContainer");
+      container.innerHTML = state.board
+        .map((tile) => {
+          const ownerObj = tile.owner !== null ? state.players.find((p) => p.id === tile.owner) : null;
+          let extraInfo = "";
+          if (tile.onAuction && tile.owner === null) extraInfo += ` | ${t("auctionTag")}`;
+          if (tile.mortgaged) extraInfo += ` | ${t("mortgagedTag")}`;
+          const occupants = state.players
+            .filter((p) => !p.bankrupt && p.pos === tile.id)
+            .map((p) => p.name)
+            .join(", ");
+          return `
+            <div class="tile">
+              <div><strong>#${tile.id} ${escapeHtml(getTileDisplayName(tile))}</strong></div>
+              <div class="subtitle">${tile.price > 0 ? `$${tile.price}` : ""} ${ownerObj ? `• ${escapeHtml(ownerObj.name)}` : ""}${escapeHtml(extraInfo)}</div>
+              ${occupants ? `<div style="margin-top:4px; color:#38bdf8;">${escapeHtml(occupants)}</div>` : ""}
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function renderAll() {
+      applyLanguageTexts();
+      const banner = document.getElementById("statusBanner");
+      const cur = state.players[state.currentTurn];
+      const pauseLabel = isPaused ? ` — ${t("pausedText")}` : "";
+      banner.textContent =
+        uiLang === "ru"
+          ? `Режим: ${state.mode} | Фаза: ${state.phase} | Ход: ${cur ? cur.name : "—"}${pauseLabel}`
+          : `Rejim: ${state.mode} | Bosqich: ${state.phase} | Navbat: ${cur ? cur.name : "—"}${pauseLabel}`;
+
+      const canActHuman = !isPaused && cur && !cur.isBot && !cur.bankrupt;
+      document.getElementById("rollDiceBtn").disabled = !(canActHuman && state.phase === "ROLL");
+      const tileAtPos = cur ? state.board[cur.pos] : null;
+      document.getElementById("buyTileBtn").disabled = !(
+        canActHuman &&
+        state.phase === "POST_ROLL" &&
+        tileAtPos &&
+        tileAtPos.owner === null &&
+        tileAtPos.price > 0 &&
+        cur.money >= tileAtPos.price
+      );
+      document.getElementById("endTurnBtn").disabled = !(
+        canActHuman &&
+        (state.phase === "POST_ROLL" || state.phase === "END_TURN")
+      );
+
+      renderPlayers();
+      renderAuctionPanel();
+      renderBoard();
+    }
+
+    function startGameByButton() {
+      isPaused = false;
+      state.gameVariant = document.getElementById("gameVariantSelect").value || "single_winner";
+      state.mode = document.getElementById("modeSelect").value || "offline";
+      state.players = createInitialPlayers();
+      state.board = createInitialBoard();
+      state.firstLoserId = null;
+
+      if (state.mode === "online") {
+        state.auction = null;
+        const aliveOnline = activePlayers();
+        const chosenOnlineStarter = aliveOnline[Math.floor(Math.random() * aliveOnline.length)] || state.players[0];
+        state.currentTurn = chosenOnlineStarter ? chosenOnlineStarter.id : 0;
+        state.phase = "ROLL";
+        state.doublesCount = 0;
+        state.firstLoserId = null;
+        renderAll();
+
+        const oStarter = chosenOnlineStarter?.name || "";
+        const msg =
+          uiLang === "ru"
+            ? `Онлайн-игра началась. По воле судьбы первым бросает кубики ${oStarter}.`
+            : `Onlayn oʻyin boshlandi. Taqdir irodasi bilan birinchi zar tashlash navbati ${oStarter}ga tushdi.`;
+        addLogOnly(msg);
+        speak(msg);
+        return;
+      }
+
+      state.auction = null;
+      const aliveList = activePlayers();
+      const chosenStarter = aliveList[Math.floor(Math.random() * aliveList.length)] || state.players[0];
+      state.currentTurn = chosenStarter ? chosenStarter.id : 0;
+      state.phase = "ROLL";
+      state.doublesCount = 0;
+      updateVariantHint();
+      renderAll();
+
+      const starterName = chosenStarter?.name || "";
+      const startMsg =
+        uiLang === "ru"
+          ? `Игра началась. По воле судьбы первым бросает кубики ${starterName}.`
+          : `Oʻyin boshlandi. Taqdir irodasi bilan birinchi zar tashlash navbati ${starterName}ga tushdi.`;
+      addLogOnly(startMsg);
+      speak(startMsg);
+      scheduleBotIfNeeded();
+    }
+
+    document.getElementById("startGameBtn").addEventListener("click", startGameByButton);
+    document.getElementById("pauseBtn").addEventListener("click", () => {
+      isPaused = !isPaused;
+      renderAll();
+      if (!isPaused) {
+        scheduleAuctionBotIfNeeded();
+        scheduleBotIfNeeded();
+      }
+    });
+    document.getElementById("earlyFinishBtn").addEventListener("click", () => {
+      state.phase = "GAME_OVER";
+      const alive = activePlayers().sort((a, b) => b.money - a.money);
+      const leader = alive[0]?.name || "—";
+      const msg =
+        uiLang === "ru"
+          ? `Игра завершена досрочно. Лидер: ${leader}.`
+          : `Oʻyin muddatidan oldin tugatildi. Yetakchi: ${leader}.`;
+      addLogOnly(msg);
+      speak(msg);
+      renderAll();
+    });
+
+    document.getElementById("openAuctionBtn").addEventListener("click", () => openAuctionWithStartPrice());
+    document.getElementById("placeBidBtn").addEventListener("click", () => placeAuctionBid());
+    document.getElementById("passAuctionBtn").addEventListener("click", passAuctionBidder);
+    document.getElementById("rollDiceBtn").addEventListener("click", () => dispatchAction("ROLL"));
+    document.getElementById("buyTileBtn").addEventListener("click", () => dispatchAction("BUY"));
+    document.getElementById("endTurnBtn").addEventListener("click", () => dispatchAction("END_TURN"));
+
+    document.getElementById("langSelect").addEventListener("change", (e) => {
+      uiLang = e.target.value;
+      renderAll();
+    });
+    document.getElementById("modeSelect").addEventListener("change", (e) => {
+      state.mode = e.target.value;
+      renderAll();
+    });
+    document.getElementById("gameVariantSelect").addEventListener("change", (e) => {
+      state.gameVariant = e.target.value;
+      updateVariantHint();
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>
